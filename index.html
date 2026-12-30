@@ -96,6 +96,7 @@ footer{font-size:13px;color:var(--soft)}
         <label>Bays along length (optional)<input id="bl" autocomplete="off" placeholder="auto, e.g. 3+3+1"></label>
         <label>Bays across width (optional)<input id="bw" autocomplete="off" placeholder="auto, e.g. 2"></label>
         <label>Standard length<select id="std"></select></label>
+        <label>Stability limit<select id="ratio"><option value="3">3 : 1 (outside)</option><option value="3.5">3.5 : 1 (indoors)</option></select></label>
         <label>Access<select id="acc"><option value="none">None</option><option value="outside">Ladder outside</option><option value="inside">Ladders inside</option></select></label>
         <label id="hatchWrap">Ladder opening<select id="hatch"><option value="hatch">Access deck with hatch</option><option value="opening">Opening (decks left out)</option></select></label>
         <label id="ladWrap">Ladders inside<select id="lad"><option value="3">3 m ladders</option><option value="2">2 m ladders</option></select></label>
@@ -136,6 +137,21 @@ footer{font-size:13px;color:var(--soft)}
     <button type="button" id="dcopy">Copy description</button><span class="ok" id="dcopied"></span>
   </div>
   <textarea id="desc" class="desc" rows="6" readonly aria-label="Scaffold description"></textarea>
+</div></section>
+
+<section class="band" id="stabSec" aria-labelledby="h-stab" hidden><div class="wrap">
+  <h2 id="h-stab">Stability options</h2>
+  <p id="stabTxt"></p>
+  <h3>A. Ties to the structure</h3>
+  <div class="bar"><label>Tie to<select id="tie"><option value="gravlock">Steel beam (2 Gravlocks)</option><option value="tube">Pipe / tube (min. 3 couplers)</option></select></label></div>
+  <p class="note" id="tieTxt"></p>
+  <div class="scroll"><table class="xl" id="tieTbl"><thead><tr><th class="i"></th><th>Component</th><th>Size</th><th class="n">Qty</th><th class="n">kg / pc</th><th class="n">Total kg</th></tr></thead><tbody></tbody></table></div>
+  <h3>B. Extra side sections</h3>
+  <div class="bar"><label>Sections<select id="sides"><option value="both">Both long sides</option><option value="one">One side only</option></select></label></div>
+  <p class="note" id="sideTxt"></p>
+  <div class="scroll"><table class="xl" id="sideTbl"><thead><tr><th class="i"></th><th>Component</th><th>Size</th><th class="n">Qty</th><th class="n">kg / pc</th><th class="n">Total kg</th></tr></thead><tbody></tbody></table></div>
+  <h3>C. Ballast</h3>
+  <p class="note">Not calculated: ballast depends on wind and load. It must be calculated by a competent person.</p>
 </div></section>
 
 <section class="band warn" aria-labelledby="h-warn"><div class="wrap">
@@ -234,6 +250,7 @@ const RULES = {
   deckGapIgnore: 0.10,         // gap up to this is ignored (m)
   braceEveryNthBay: 4,         // braced box, then at most every 4th box (1 -> 4 -> 7); first and last always braced
   minPlatformGap: 2.0,         // working platforms at least this far apart (m)
+  stabilityRatio: 3,           // freestanding: height (top of standards) <= 3 x least base dimension
   ladderM: 3.0,                // ladder length used (m)
   outsideMaxM: 6.0,            // ladders outside only up to this landing height (m)
   ladderAbove: 1.0,            // inside: ladder reaches about this far above the landing (m)
@@ -481,7 +498,7 @@ function calculate(input) {
   const deckSummary = orients.size > 1 ? 'mixed' : [...orients][0];
   // ---------- access: ladders outside or inside ----------
   // Ladders: steel 3 m (connected if longer), reaching 1.0 m above the landing where possible.
-  // Fixing per ladder run: top 2 double couplers; bottom tube (min. 1.00 m) + 2 double couplers;
+  // Fixing per ladder run: top 2 double couplers; bottom tube (min. 1.00 m, to a ledger or a standard) + 2 double couplers;
   // runs over 3 m: one more fixing every ~3 m, tube (min. 1.00 m) to a standard + 2 double couplers.
   // Outside: one run to the top platform, set at an angle so that every platform is reached from it;
   // top fixing tube (min. 1.50 m) on the 0.5 m guardrail ledger with 2 swivel couplers; swing door at every landing.
@@ -490,20 +507,24 @@ function calculate(input) {
   // or a separate access tower over the whole height (not calculated).
   const access = opt.access === 'outside' || opt.access === 'inside' ? opt.access : 'none';
   const runs = [];
-  const outPlats = access === 'outside' ? platforms.filter(p => p <= RULES.outsideMaxM + 1e-9) : [];
+  // scaffold higher than 6 m with several platforms: ladder outside only to the first platform, the rest inside
+  const firstOnly = topOfStandards > RULES.outsideMaxM + 1e-9 && platforms.length > 1;
+  const outPlats = access !== 'outside' ? [] : platforms.filter((p, k) => p <= RULES.outsideMaxM + 1e-9 && (!firstOnly || k === 0));
   let insidePlats = access === 'inside' ? [...platforms] : [];
   let tower = false;
   if (access === 'outside') {
-    const rest = platforms.filter(p => p > RULES.outsideMaxM + 1e-9);
+    const rest = platforms.filter(p => !outPlats.includes(p));
     if (outPlats.length) runs.push({ from: 0, to: outPlats[outPlats.length - 1], kind: 'outside' });
     if (rest.length) {
       if (opt.above === 'tower') {
         tower = true;
         if (outPlats.length) runs.pop();
-        warnings.push(`Platforms above ${f2(RULES.outsideMaxM)} m: separate access tower over the whole height (not included in the list).`);
+        warnings.push(`Separate access tower over the whole height (not included in the list).`);
       } else {
         insidePlats = rest;
-        warnings.push(`Ladder outside only up to ${f2(RULES.outsideMaxM)} m. Platforms at ${rest.map(f2).join(', ')} m: ladders inside, with access hatches.`);
+        warnings.push(firstOnly && outPlats.length
+          ? `Scaffold higher than ${f2(RULES.outsideMaxM)} m: ladder outside to the first platform (${f2(outPlats[0])} m) only. Platforms at ${rest.map(f2).join(', ')} m: ladders inside, with access hatches.`
+          : `Ladder outside only up to ${f2(RULES.outsideMaxM)} m. Platforms at ${rest.map(f2).join(', ')} m: ladders inside, with access hatches.`);
         if (!outPlats.length) warnings.push(`No platform at ${f2(RULES.outsideMaxM)} m or lower for the outside ladder: ladders inside from the ground.`);
       }
     }
@@ -514,7 +535,10 @@ function calculate(input) {
   runs.forEach(rn => {
     const sh = rn.kind === 'inside' && short;
     const Lm = sh ? 2 : RULES.ladderM;
-    const above = rn.kind === 'outside' ? guardTop + RULES.ladderAboveGuard : sh ? 0 : RULES.ladderAbove;
+    // outside to the top platform: about 1 m above the top guardrail ledger; to a lower platform (more platforms above):
+    // about 1 m above that platform (a 3 m ladder for a 2 m platform)
+    const toTop = Math.abs(rn.to - H) < 1e-9;
+    const above = rn.kind === 'outside' ? (toTop ? guardTop + RULES.ladderAboveGuard : RULES.ladderAbove) : sh ? 0 : RULES.ladderAbove;
     const vertical = rn.to - rn.from + above;
     const need = vertical / Math.sin(RULES.ladderAngleDeg * Math.PI / 180);
     const n = Math.max(1, Math.ceil((need - RULES.ladderTol) / Lm - 1e-9));
@@ -530,7 +554,7 @@ function calculate(input) {
     if (opt.gate !== false && opt.gate !== 'no') add('door', 'Swing door', '1.00 m', CATALOG.swingDoor100, outPlats.length);
     else warnings.push('No swing door at the ladder: each access opening in the guardrail must be at least 0.90 m wide.');
     if (outPlats.length > 1) warnings.push('Ladder outside: set it at an angle so that every platform it serves can be reached from it, and adapt the lower entries to the ladder angle.');
-    warnings.push(`Ladder outside: top about ${f2(RULES.ladderAboveGuard)} m above the guardrail ledger at ${f2(outRun.to + guardTop)} m, reach ${f2(outRun.vertical)} m, ladder length at ${RULES.ladderAngleDeg}° about ${f2(outRun.length)} m = ${outRun.ladders} × ${f2(outRun.ladderM)} m connected.`);
+    warnings.push(`Ladder outside: top about ${Math.abs(outRun.to - H) < 1e-9 ? `${f2(RULES.ladderAboveGuard)} m above the guardrail ledger at ${f2(outRun.to + guardTop)} m` : `${f2(RULES.ladderAbove)} m above the platform at ${f2(outRun.to)} m`}, reach ${f2(outRun.vertical)} m, ladder length at ${RULES.ladderAngleDeg}° about ${f2(outRun.length)} m = ${outRun.ladders} × ${f2(outRun.ladderM)} m connected.`);
   }
   if (insidePlats.length) {
     // the hatch goes into the first bay; it replaces two 0.32 m decks in that bay on every platform reached from inside
@@ -549,6 +573,64 @@ function calculate(input) {
   if (runs.some(r => r.ladders > 1)) warnings.push(`Ladder runs longer than one ladder: ladders slotted together (no overlap), extra fixing at every joint (included).`);
 
   if (narrowNote) warnings.push('In some bays a 0.19 m deck is included as extra: the gap is over 0.10 m, but the narrow deck may not fit.');
+
+  // ---------- stability (freestanding) ----------
+  // Height to the top of the standards <= RULES.stabilityRatio x least base dimension.
+  // If not, two options are listed separately (the worker chooses): ties to the structure, or extra side sections.
+  // Ballast is not calculated (depends on wind and load).
+  const lenSys = bx.system.reduce((a, v) => a + v, 0), widSys = by.system.reduce((a, v) => a + v, 0);
+  const baseMin = Math.min(lenSys, widSys);
+  const limit = Number(opt.stabilityRatio) === 3.5 ? 3.5 : RULES.stabilityRatio;   // 3:1 outside, 3.5:1 indoors
+  const stab = { ratio: +(topOfStandards / baseMin).toFixed(2), limit, baseMin: +baseMin.toFixed(2),
+    maxHeight: +(limit * baseMin).toFixed(2) };
+  stab.ok = stab.ratio <= limit + 1e-9;
+  if (!stab.ok) {
+    const sRows = {}, sAdd = (key, name, size, item, q) => {
+      if (!q) return; const k = `${key}|${name}|${size}`;
+      sRows[k] = sRows[k] || { key, name, size, ref: item?.ref ?? '', kgEach: item?.kg ?? null, q: 0 }; sRows[k].q += q;
+    };
+    const finish = o => Object.values(o).map(r => ({ ...r, kgTotal: r.kgEach == null ? null : +(r.kgEach * r.q).toFixed(1) }));
+    // A. ties: at every full ledger level from the first lift up to the top platform, at every standard on one long side
+    const tieLevels = [...full].filter(z => z !== 'base').map(Number).filter(z => z <= H + 1e-9).sort((a, b) => a - b);
+    const perLevel = (lenSys >= widSys ? nx : ny) + 1;
+    const ties = tieLevels.length * perLevel;
+    // tie to a steel beam: tube + 1 double coupler on the scaffold end + 2 Gravlock girder couplers on the beam;
+    // tie to a pipe / tube: tube + min. 3 couplers
+    const tieType = opt.tieType === 'tube' ? 'tube' : 'gravlock';
+    sAdd('tieTube', 'Scaffolding tube (tie, length on site)', '', null, ties);
+    if (tieType === 'gravlock') {
+      sAdd('tieCoupler', 'Double coupler (tie, scaffold end)', '', CATALOG.doubleCoupler, ties);
+      sAdd('tieGravlock', 'Gravlock girder coupler (2 per tie)', '', null, 2 * ties);
+    } else sAdd('tieCoupler', 'Double coupler (tie, min. 3 per tie)', '', CATALOG.doubleCoupler, 3 * ties);
+    stab.ties = { levels: tieLevels, perLevel, count: ties, type: tieType, rows: finish(sRows) };
+    // B. extra side sections on both long sides, full height, structure only (no decks)
+    const narrowIsWidth = widSys <= lenSys;
+    const need = topOfStandards / limit - baseMin;                           // extra base needed (system m)
+    const sides = opt.sideSections === 'one' ? 1 : 2;                         // both sides if possible, else one side
+    const perSide = chooseBays(Math.max(0.01, need / sides - 0.07));
+    const kSide = perSide.cm.length, sideSys = perSide.system;
+    const frames = (narrowIsWidth ? nx : ny) + 1, runBays = narrowIsWidth ? bx.system : by.system;
+    const sb = {}, bAdd = (key, name, size, item, q) => {
+      if (!q) return; const k = `${key}|${name}|${size}`;
+      sb[k] = sb[k] || { key, name, size, ref: item?.ref ?? '', kgEach: item?.kg ?? null, q: 0 }; sb[k].q += q;
+    };
+    const newStd = sides * kSide * frames;
+    bAdd('basePlate', NAMES.basePlate, '', CATALOG.basePlate60, newStd);
+    bAdd('baseCollar', NAMES.baseCollar, '', CATALOG.baseCollar, newStd);
+    standardStack(topOfStandards, pick(opt.standardM)).forEach(st => bAdd('standard', NAMES.standard, `${f2(st)} m`, CATALOG.standardLW[Number(st)], newStd));
+    const levelsAll = full.size;
+    runBays.forEach(b => bAdd('ledger', NAMES.ledger, `${f2(b)} m`, CATALOG.oLedgerLW[Number(b)], levelsAll * sides * kSide));
+    sideSys.forEach(b => bAdd('ledger', NAMES.ledger, `${f2(b)} m`, CATALOG.oLedgerLW[Number(b)], levelsAll * sides * frames));
+    liftHeights.forEach(hl => {
+      const name = `Diagonal brace LW (${f2(hl)} m bay height)`, table = CATALOG.diagonalLW[hl];
+      sideSys.forEach(b => bAdd('diagonal', name, `${f2(b)} m`, table[Number(b)], sides * frames));
+      if (narrowIsWidth) bracedIndex.forEach(i => bAdd('diagonal', name, `${f2(bx.system[i])} m`, table[Number(bx.system[i])], sides * kSide));
+    });
+    const sbRows = finish(sb);
+    stab.side = { sides, perSide: sideSys, newBase: +(baseMin + sides * sideSys.reduce((a, v) => a + v, 0)).toFixed(2), rows: sbRows,
+      kg: +sbRows.reduce((a, r) => a + (r.kgTotal ?? 0), 0).toFixed(1) };
+    warnings.unshift(`STABILITY: height ${f2(topOfStandards)} m is ${f2(stab.ratio)} × the least base (${f2(baseMin)} m); limit ${limit}:1 = ${f2(stab.maxHeight)} m. The scaffold must be tied, widened with side sections, or ballasted by calculation. See "Stability options".`);
+  }
 
   const list = Object.values(rows).map(r => {
     const q = r.qNeeded;
@@ -576,6 +658,7 @@ function calculate(input) {
       lifts, liftHeights, bracedIndex,
       deckDirection: deckSummary, deckOrient, access, tower, gate: !!outRun && opt.gate !== false && opt.gate !== 'no', ladderRuns: runs.map(r => ({ from: r.from, to: r.to, kind: r.kind, ladders: r.ladders, ladderM: r.ladderM, vertical: r.vertical, length: r.length })),
     },
+    stability: stab,
     rows: list,
     totals,
     warnings,
@@ -627,6 +710,7 @@ function describe(r) {
     `Edge protection: double guardrails at 0.5 m and 1.0 m above each platform and steel toe boards on all sides.`,
     `Bracing: diagonals in every 2.0 m lift up to ${liftTop} m, in all transverse frames; ${bracedTxt} on all sides.`,
     `Base: base plates with base collars at every standard; base ledgers on all sides.`,
+    `Stability: height to least base ${f2(r.stability.ratio)} : 1 (limit ${r.stability.limit} : 1)${r.stability.ok ? ', freestanding.' : ': ties, side sections or calculated ballast required.'}`,
     ``,
     `Material: ${r.totals.pieces} components, approx. ${kg} kg in total`,
     `(standards ${pcs('standard')}, O-ledgers ${pcs('ledger')}, diagonals ${pcs('diagonal')}, decks ${pcs('deckWide') + pcs('deckNarrow')}, toe boards ${pcs('toeBoard')}, base plates ${pcs('basePlate')}).`,
@@ -647,8 +731,24 @@ function parseText(text) {
   const out = {}, found = [];
   const NUM = '(\\d+(?:\\.\\d+)?)';
   const grab = (res) => { for (const re of res) { const m = t.match(re); if (m) return Number(m[1]); } return null; };
-  const pair = t.match(new RegExp(NUM + '\\s*(?:m\\s*)?[x×*]\\s*' + NUM));
-  if (pair) { out.L = Number(pair[1]); out.W = Number(pair[2]); found.push('length × width'); }
+  const X = '\\s*(?:m\\s*)?[x×*]\\s*';
+  const triple = t.match(new RegExp(NUM + X + NUM + X + NUM));
+  const pair = triple ? null : t.match(new RegExp(NUM + X + NUM));
+  if (triple) { out.L = Number(triple[1]); out.W = Number(triple[2]); out.H = Number(triple[3]); found.push('length × width × height'); }
+  else if (pair) { out.L = Number(pair[1]); out.W = Number(pair[2]); found.push('length × width'); }
+  // bay groups like "2+2+1": the first is along the length, the second across the width
+  // (or marked with along / across / ilgis / plotis on the same line)
+  const groups = [];
+  String(text || '').toLowerCase().replace(/,(\d)/g, '.$1').split(/\n|;/).forEach(line => {
+    const g = line.match(/\d+(?:\.\d+)?(?:\s*\+\s*\d+(?:\.\d+)?)+/);
+    if (g) groups.push({ g: g[0].replace(/\s+/g, ''), line });
+  });
+  const isW = l => /across|width|wide|skersai|plot/.test(l), isL = l => /along|length|long|išilgai|ilg/.test(l);
+  const wG = groups.find(x => isW(x.line)), lG = groups.find(x => isL(x.line) && x !== wG);
+  const rest = groups.filter(x => x !== wG && x !== lG);
+  const lenG = lG || rest.shift(), widG = wG || rest.shift();
+  if (lenG) { out.lengthBays = lenG.g; found.push('bays along the length'); }
+  if (widG) { out.widthBays = widG.g; found.push('bays across the width'); }
   // "6 m long / 6 m ilgio" (number first) is tried before "length 6 / ilgis 6" (word first)
   const dim = (after, before) => grab([new RegExp(NUM + '\\s*m?\\s*(?:' + after + ')'), new RegExp('(?:' + before + ')\\D{0,12}?' + NUM)]);
   const L = dim('long|ilgio', 'length|ilgis|ilgį');
@@ -656,7 +756,7 @@ function parseText(text) {
   const H = dim('high|tall|aukščio', 'height|aukštis|aukštį');
   if (L != null) { out.L = L; found.push('length'); }
   if (W != null) { out.W = W; found.push('width'); }
-  if (H != null) { out.H = H; found.push('height'); }
+  if (H != null && !triple) { out.H = H; found.push('height'); }
   const every = grab([new RegExp('(?:every|each|kas)\\s*' + NUM)]);
   if (every != null) { out.platformEveryM = every; found.push('platform spacing'); }
   else if (/top only|one platform|single platform|tik viršuje|viena aikštel/.test(t)) { out.platformEveryM = 'auto'; found.push('top platform only'); }
@@ -740,7 +840,7 @@ function drawingModel(r, title = '') {
     for (let t = 300; t < len; t += 300) { const f = t / len; line('LADDERS', xb + dx * f, yb + dy * f, xb + dx * f + off, yb + dy * f); }
   };
   (ly.ladderRuns || []).forEach((rn, k) => {
-    const a = mm(rn.from), b = mm(rn.to) + (rn.kind === 'outside' ? 2000 : 1000);
+    const a = mm(rn.from), b = mm(rn.from + rn.vertical);
     if (rn.kind === 'outside') ladder(L + 700, 0, L + 150, b);
     else { const x0 = k % 2 ? xs[1] - 1100 : 250; ladder(x0, a, x0 + 450, Math.min(b, top + 600)); }
   });
@@ -881,7 +981,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 $('std').innerHTML = '<option value="auto">Automatic</option>' +
   [...RULES.standards].sort((a, b) => a - b).map(s => `<option value="${s}">${fx(s)} m</option>`).join('');
 
-const ids = ['L', 'W', 'H', 'every', 'bl', 'bw', 'std', 'deck', 'acc', 'hatch', 'gate', 'lad', 'above', 'say'];
+const ids = ['L', 'W', 'H', 'every', 'bl', 'bw', 'std', 'deck', 'acc', 'hatch', 'gate', 'lad', 'above', 'ratio', 'tie', 'sides', 'say'];
 try { const s = JSON.parse(localStorage.getItem('scaffold3') || '{}'); ids.forEach(i => { if (s[i] != null) $(i).value = s[i]; }); } catch (e) {}
 
 let last = null;
@@ -910,19 +1010,27 @@ function draw(r) {
     o += `<text x="${X(L + ((ly.ladderRuns || []).some(r => r.kind === 'outside') ? 1.2 : 0)) + 8}" y="${Y(p) + 4}" font-size="13" fill="var(--ink)">${fx(p)} m</text>`;
   });
   (ly.ladderRuns || []).forEach((rn, k) => {
-    const out = rn.kind === 'outside', b = Math.min(rn.to + (out ? 2 : 1), top + 1.2);
+    const out = rn.kind === 'outside', b = Math.min(rn.from + rn.vertical, top + 1.2);
     const xb = out ? L + 0.7 : (k % 2 ? xs[1] - 1.1 : 0.25), xt = out ? L + 0.15 : xb + 0.45, a = out ? 0 : rn.from;
     o += `<line x1="${X(xb)}" y1="${Y(a)}" x2="${X(xt)}" y2="${Y(b)}" stroke="var(--green)" stroke-width="2"/><line x1="${X(xb + 0.4)}" y1="${Y(a)}" x2="${X(xt + 0.4)}" y2="${Y(b)}" stroke="var(--green)" stroke-width="2"/>`;
+    // fixings: bottom, at every joint between connected ladders, and at the top (at the landing)
+    const run = b - a, at = y => { const f = Math.max(0, Math.min(1, (y - a) / run)); return xb + (xt - xb) * f; };
+    const fixY = [a + 0.15];
+    for (let j = 1; j < rn.ladders; j++) fixY.push(Math.min(b, a + j * rn.ladderM * Math.sin(75 * Math.PI / 180)));
+    fixY.push(rn.to);
+    fixY.forEach(y => { const x = at(y); o += `<line x1="${X(x - 0.12)}" y1="${Y(y)}" x2="${X(x + 0.52)}" y2="${Y(y)}" stroke="var(--green)" stroke-width="4"/>`; });
+    const lx = out ? L + 1.15 : xt + 0.55, ly2 = out ? Math.min(b, top) - 0.4 : (a + b) / 2;
+    o += `<text x="${X(lx)}" y="${Y(ly2)}" font-size="12" fill="var(--green)">${rn.ladders} × ${fx(rn.ladderM, 0)} m</text>`;
   });
   xs.forEach(x => o += `<line x1="${X(x)}" y1="${y0}" x2="${X(x)}" y2="${Y(top)}" stroke="var(--ink)" stroke-width="3.5"/>`);
   o += `<text x="${X(0)}" y="${y0 + 22}" font-size="13" fill="var(--soft)">${bayText(ly.lengthBays)} = ${fx(L)} m</text>`;
-  o += `<text x="${X(0)}" y="${Y(top) - 10}" font-size="13" fill="var(--soft)">yellow: platforms · red: guardrails · X: fully braced bays</text>`;
+  o += `<text x="${X(0)}" y="${Y(top) - 10}" font-size="13" fill="var(--soft)">yellow: platforms · red: guardrails · X: braced bays · green: ladders, thick mark = fixing</text>`;
   svg.innerHTML = o;
 }
 
 function render() {
   const input = { L: num($('L').value), W: num($('W').value), H: num($('H').value),
-    options: { lengthBays: $('bl').value, widthBays: $('bw').value, platformEveryM: $('every').value, standardM: $('std').value, deckDirection: $('deck').value, access: $('acc').value, hatch: $('hatch').value, gate: $('gate').value, ladderM: $('lad').value, above: $('above').value } };
+    options: { lengthBays: $('bl').value, widthBays: $('bw').value, platformEveryM: $('every').value, standardM: $('std').value, deckDirection: $('deck').value, access: $('acc').value, hatch: $('hatch').value, gate: $('gate').value, ladderM: $('lad').value, above: $('above').value, stabilityRatio: $('ratio').value, tieType: $('tie').value, sideSections: $('sides').value } };
   $('aboveWrap').hidden = $('acc').value !== 'outside';
   $('ladWrap').hidden = $('acc').value === 'none';
   $('hatchWrap').hidden = $('acc').value === 'none'; $('gateWrap').hidden = $('acc').value !== 'outside';
@@ -931,7 +1039,7 @@ function render() {
   last = r;
   $('err').textContent = r.ok ? '' : r.warnings[0];
   $('warns').innerHTML = r.warnings.map(w => `<li>${esc(w)}</li>`).join('');
-  if (!r.ok) { $('desc').value = ''; $('tbl').tBodies[0].innerHTML = ''; $('tbl').tFoot.innerHTML = ''; $('sum').innerHTML = ''; $('facts').innerHTML = ''; $('draw').innerHTML = ''; return; }
+  if (!r.ok) { $('stabSec').hidden = true; $('desc').value = ''; $('tbl').tBodies[0].innerHTML = ''; $('tbl').tFoot.innerHTML = ''; $('sum').innerHTML = ''; $('facts').innerHTML = ''; $('draw').innerHTML = ''; return; }
   const ly = r.layout;
   $('sum').innerHTML = `<div><b>${fx(r.totals.kg, 0)} kg</b><span>total weight</span></div><div><b>${r.totals.pieces}</b><span>components</span></div><div><b>${ly.platforms.length}</b><span>working platform${ly.platforms.length > 1 ? 's' : ''}</span></div>`;
   $('facts').innerHTML = [
@@ -940,12 +1048,26 @@ function render() {
     `Scaffold height ${fx(ly.topOfStandards)} m · top platform ${fx(ly.topPlatform)} m (guardrail 1.00 m above)`,
     `Platforms at ${ly.platforms.map(p => fx(p)).join(', ')} m`,
     `Lifts (bay heights): ${ly.liftHeights.map(x => fx(x)).join(' + ')} m`,
+    `Stability: ${fx(r.stability.ratio)} : 1 (limit ${r.stability.limit} : 1) ${r.stability.ok ? 'OK' : '— see Stability options'}`,
     `Decks ${ly.deckDirection === 'across' ? 'across the width' : ly.deckDirection === 'mixed' ? 'along the length, across in the short bays' : 'along the length'}`,
   ].map(t => `<li>${esc(t)}</li>`).join('');
   $('tbl').tBodies[0].innerHTML = r.rows.map((x, i) => `<tr><td class="i">${i + 1}</td><td>${esc(x.name)}</td><td>${esc(x.size)}</td><td class="n">${x.q}</td><td class="n">${x.recommended}</td><td class="n">${x.kgEach == null ? '' : fx(x.kgEach, 1)}</td><td class="n">${x.kgTotal == null ? '' : fx(x.kgTotal, 1)}</td></tr>`).join('');
   $('tbl').tFoot.innerHTML = `<tr><td class="i"></td><td>Total</td><td></td><td class="n">${r.totals.pieces}</td><td></td><td></td><td class="n">${fx(r.totals.kg, 1)}</td></tr>`;
+  showStab(r);
   showDesc();
   draw(r);
+}
+
+function showStab(r) {
+  const st = r.stability, sec = $('stabSec');
+  if (!st || st.ok) { sec.hidden = true; return; }
+  sec.hidden = false;
+  $('stabTxt').textContent = `Height ${fx(r.layout.topOfStandards)} m is ${fx(st.ratio)} × the least base dimension (${fx(st.baseMin)} m). Limit ${st.limit}:1 = ${fx(st.maxHeight)} m. Choose one option; the main material list does not include it.`;
+  $('tieTxt').textContent = `Ties at every lift (${st.ties.levels.map(z => fx(z)).join(', ')} m), at every standard on one long side: ${st.ties.perLevel} per level, ${st.ties.count} ties (calculated for every standard; on site at least every second standard, as possible). Per tie: ${st.ties.type === 'gravlock' ? 'tube, 1 double coupler on the scaffold, 2 Gravlock girder couplers on the beam' : 'tube, min. 3 couplers'}.`;
+  $('sideTxt').textContent = `Side sections on ${st.side.sides === 2 ? 'both long sides' : 'one long side'}: ${bayText(st.side.perSide)} m${st.side.sides === 2 ? ' each side' : ''}, full height, structure only. New base about ${fx(st.side.newBase)} m. Approx. ${fx(st.side.kg, 0)} kg extra.`;
+  const rowsHtml = rs => rs.map((x, i) => `<tr><td class="i">${i + 1}</td><td>${esc(x.name)}</td><td>${esc(x.size)}</td><td class="n">${x.q}</td><td class="n">${x.kgEach == null ? '' : fx(x.kgEach, 1)}</td><td class="n">${x.kgTotal == null ? '' : fx(x.kgTotal, 1)}</td></tr>`).join('');
+  $('tieTbl').tBodies[0].innerHTML = rowsHtml(st.ties.rows);
+  $('sideTbl').tBodies[0].innerHTML = rowsHtml(st.side.rows);
 }
 
 function showDesc() {
@@ -1003,6 +1125,13 @@ function applyParams(p) {
     const v = EVERY.reduce((a, b) => Math.abs(b - p.platformEveryM) < Math.abs(a - p.platformEveryM) ? b : a);
     $('every').value = v; done.push(`platforms every ${v} m`);
   }
+  // typed bays: set them, or clear old ones when a new length / width comes without bays
+  const setBays = (id, v, dimGiven, label) => {
+    if (v) { $(id).value = String(v); done.push(`${label} ${v}`); }
+    else if (dimGiven && $(id).value) { $(id).value = ''; done.push(`${label}: automatic`); }
+  };
+  setBays('bl', p.lengthBays, p.L != null && Number(p.L) > 0, 'bays along');
+  setBays('bw', p.widthBays, p.W != null && Number(p.W) > 0, 'bays across');
   if (p.deckDirection === 'across' || p.deckDirection === 'along') { $('deck').value = p.deckDirection; done.push(`decks ${p.deckDirection}`); }
   render();
   return done;
@@ -1016,12 +1145,13 @@ The calculator needs:
 - H: scaffold height in metres = top of the standards. The top working platform is H - 1.0 m (guardrail above it). Heights go in 0.5 m steps.
 - platformEveryM: spacing of working platforms, one of 2, 2.5, 3, 4, or "auto" for one platform at the top only
 - deckDirection: "along" (default) or "across"
+- lengthBays / widthBays: optional, only if the user gives the bay split, e.g. "2+2+1" (nominal metres, bay lengths 0.7, 1, 1.4, 1.5, 2, 2.5, 3); otherwise null
 - type: "freestanding", or "suspended" if the scaffold hangs from a structure (hanging/suspended scaffold), or "other" for anything this calculator cannot do (mobile tower, cantilever, birdcage over uneven ground, facade with ties...)
 
 The user's description${imgs ? ' and the attached photos or drawings' : ''} are below. Use only what is stated or clearly readable (dimensions written on a drawing, a known object for scale). Never invent a measurement: if a value cannot be read, put null and ask for it in "questions". If you estimate something, say so in "assumptions". Lengths given in mm or cm must be converted to metres.
 
 Reply with only one JSON object:
-{"type": "freestanding", "L": 12.0, "W": 2.0, "H": 8.0, "platformEveryM": 2, "deckDirection": "along", "assumptions": ["..."], "questions": ["..."], "summary": "one sentence describing the scaffold"}
+{"type": "freestanding", "L": 12.0, "W": 2.0, "H": 8.0, "platformEveryM": 2, "deckDirection": "along", "lengthBays": null, "widthBays": null, "assumptions": ["..."], "questions": ["..."], "summary": "one sentence describing the scaffold"}
 Write assumptions, questions and summary in the same language as the user's description (English if there is no text).
 
 User's description:
@@ -1051,7 +1181,7 @@ $('fill').addEventListener('click', async () => {
     if (p.summary) lines.push(String(p.summary));
     if (p.type === 'suspended') lines.push('Suspended scaffold: not calculated yet. The values were filled in as a freestanding scaffold, for reference only.');
     else if (p.type === 'other') lines.push('This does not look like a freestanding scaffold. Check whether the calculator fits this job.');
-    const done = applyParams({ L: p.L, W: p.W, H: p.H, platformEveryM: p.platformEveryM, deckDirection: p.deckDirection });
+    const done = applyParams({ L: p.L, W: p.W, H: p.H, platformEveryM: p.platformEveryM, deckDirection: p.deckDirection, lengthBays: p.lengthBays, widthBays: p.widthBays });
     lines.push(done.length ? `Filled: ${done.join(', ')}` : 'Nothing could be filled in.');
     (Array.isArray(p.assumptions) ? p.assumptions : []).forEach(a => lines.push(`Assumption: ${String(a)}`));
     (Array.isArray(p.questions) ? p.questions : []).forEach(q => lines.push(`Question: ${String(q)}`));
@@ -1109,6 +1239,7 @@ $('dcopy').addEventListener('click', async () => {
   catch (e) { $('desc').select(); $('dcopied').textContent = 'Select and copy manually'; }
 });
 $('f').addEventListener('input', render);
+['tie', 'sides'].forEach(i => $(i).addEventListener('change', render));
 $('f').addEventListener('submit', e => e.preventDefault());
 const ro = new ResizeObserver(() => last && last.ok && draw(last));
 ro.observe($('draw'));
