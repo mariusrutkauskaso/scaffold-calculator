@@ -72,7 +72,7 @@ footer{font-size:13px;color:var(--soft)}
 <body>
 <header class="band"><div class="wrap">
   <h1>Scaffold calculator</h1>
-  <p>Freestanding scaffold · Layher Allround, O-system</p>
+  <p>Freestanding and suspended scaffolds · Layher Allround, O-system</p>
 </div></header>
 
 <main class="band"><div class="wrap grid">
@@ -87,17 +87,28 @@ footer{font-size:13px;color:var(--soft)}
     </div>
     <h2>Dimensions</h2>
     <form id="f" novalidate>
+      <label class="full">Scaffold type<select id="type"><option value="free">Freestanding (on the ground)</option><option value="susp">Suspended (hung from steel beams, FlexBeam)</option></select></label>
       <label>Length L, m<input id="L" inputmode="decimal" autocomplete="off" value="6"></label>
       <label>Width W, m<input id="W" inputmode="decimal" autocomplete="off" value="2"></label>
-      <label>Scaffold height (top of standards), m<input id="H" inputmode="decimal" autocomplete="off" value="7"></label>
+      <label><span id="hLbl">Scaffold height (top of standards), m</span><input id="H" inputmode="decimal" autocomplete="off" value="7"></label>
       <label>Working platforms<select id="every"><option value="auto">Top only</option><option value="2">Every 2.0 m</option><option value="2.5">Every 2.5 m</option><option value="3">Every 3.0 m</option><option value="4">Every 4.0 m</option></select></label>
+      <fieldset id="suspWrap" hidden>
+        <legend>Suspension (FlexBeam)</legend>
+        <label>FlexBeams run along<select id="flexDir"><option value="length">the length</option><option value="width">the width</option></select></label>
+        <label>Load class<select id="cls"><option value="1">1 (0.75 kN/m²)</option><option value="2">2 (1.5 kN/m²)</option><option value="3" selected>3 (2.0 kN/m²)</option><option value="4">4 (3.0 kN/m²)</option><option value="5">5 (4.5 kN/m²)</option><option value="6">6 (6.0 kN/m²)</option></select></label>
+        <label class="full">Steel beams crossing the FlexBeams, m from the first standard line<input id="beamPos" autocomplete="off" placeholder="e.g. 1.5 2.6 3.8 5.0 6.2"></label>
+        <label>Gravlocks per connection<input id="gper" inputmode="numeric" autocomplete="off" value="2"></label>
+        <label>Capacity per connection, kN (optional)<input id="cap" inputmode="decimal" autocomplete="off" placeholder="from your coupler data"></label>
+        <label>Access between platforms<select id="sacc"><option value="inside">Ladders inside</option><option value="none">None</option></select></label>
+        <label class="full">Beyond the outer steel beams<select id="edge"><option value="flexbeam">FlexBeams cantilever past the edge</option><option value="brackets">Brackets (not calculated yet)</option><option value="cantilever">Cantilever with ledgers and diagonals (not calculated yet)</option></select></label>
+      </fieldset>
       <fieldset>
         <legend>Components</legend>
         <label>Bays along length (optional)<input id="bl" autocomplete="off" placeholder="auto, e.g. 3+3+1"></label>
         <label>Bays across width (optional)<input id="bw" autocomplete="off" placeholder="auto, e.g. 2"></label>
         <label>Standard length<select id="std"></select></label>
-        <label>Stability limit<select id="ratio"><option value="3">3 : 1 (outside)</option><option value="3.5">3.5 : 1 (indoors)</option></select></label>
-        <label>Access<select id="acc"><option value="none">None</option><option value="outside">Ladder outside</option><option value="inside">Ladders inside</option></select></label>
+        <label id="ratioWrap">Stability limit<select id="ratio"><option value="3">3 : 1 (outside)</option><option value="3.5">3.5 : 1 (indoors)</option></select></label>
+        <label id="accWrap">Access<select id="acc"><option value="none">None</option><option value="outside">Ladder outside</option><option value="inside">Ladders inside</option></select></label>
         <label id="hatchWrap">Ladder opening<select id="hatch"><option value="hatch">Access deck with hatch</option><option value="opening">Opening (decks left out)</option></select></label>
         <label id="ladWrap">Ladders inside<select id="lad"><option value="3">3 m ladders</option><option value="2">2 m ladders</option></select></label>
         <label id="aboveWrap">Above 6 m<select id="above"><option value="inside">Ladders inside</option><option value="tower">Separate access tower</option></select></label>
@@ -137,6 +148,12 @@ footer{font-size:13px;color:var(--soft)}
     <button type="button" id="dcopy">Copy description</button><span class="ok" id="dcopied"></span>
   </div>
   <textarea id="desc" class="desc" rows="6" readonly aria-label="Scaffold description"></textarea>
+</div></section>
+
+<section class="band" id="loadSec" aria-labelledby="h-load" hidden><div class="wrap">
+  <h2 id="h-load">Loads (indicative)</h2>
+  <div class="scroll"><table class="xl" id="loadTbl"><tbody></tbody></table></div>
+  <p class="note">Simple estimate: all platforms loaded, load shared between the two nearest steel beams, factor 1.5. Not a structural calculation: the suspended scaffold must be designed by an engineer.</p>
 </div></section>
 
 <section class="band" id="stabSec" aria-labelledby="h-stab" hidden><div class="wrap">
@@ -230,6 +247,24 @@ const CATALOG = {
     2.07: { ref: '3871.207', kg: 17.9, name: 'O-access deck T9 0.61 m with hatch' },
     2.57: { ref: '3872.257', kg: 25.9, name: 'O-robust access deck 0.61 m with hatch and ladder' },
     3.07: { ref: '3872.307', kg: 29.7, name: 'O-robust access deck 0.61 m with hatch and ladder' },
+  },
+  // ---------- suspended scaffolds (FlexBeam) ----------
+  oFlexBeam: {  // aluminium O-beam FlexBeam, for O-decks
+    3: { ref: '2657.301', kg: 30.6 }, 4: { ref: '2657.401', kg: 40.8 }, 5: { ref: '2657.501', kg: 51.0 },
+    6: { ref: '2657.601', kg: 61.2 }, 7: { ref: '2657.701', kg: 71.4 },
+  },
+  flexSpigot:        { ref: '2657.010', kg: 16.4 },   // FlexBeam spigot 0.80 m, joins two beams
+  flexAnchorTube:    { ref: '2657.020', kg: 1.3 },    // FlexBeam anchor plate tube (tube piece for couplers)
+  flexStdConnector:  { ref: '2657.080', kg: 6.6 },    // FlexBeam standard connector (standard standing or hanging on the beam)
+  pinD20:            { ref: '2646.281', kg: 0.3 },    // pin d=20 x 113 mm
+  springClip:        { ref: '5905.002', kg: 0.01 },   // spring cotter pin 4 mm
+  hingedPin:         { ref: '4905.668', kg: null },   // hinged pin: tension-proof standard joint
+  horizontalDiagonal: {  // O-ledger LW, horizontal diagonal, steel: key 'length x width'
+    '1.09x1.09': { ref: '2678.109', kg: 5.5 }, '1.57x1.09': { ref: '2678.158', kg: 6.7 }, '1.57x1.57': { ref: '2678.157', kg: 7.7 },
+    '2.07x0.73': { ref: '2678.208', kg: 7.8 }, '2.07x1.09': { ref: '2678.209', kg: 8.1 }, '2.07x1.57': { ref: '2678.205', kg: 9.2 },
+    '2.07x2.07': { ref: '2678.207', kg: 10.0 }, '2.57x0.73': { ref: '2678.258', kg: 9.3 }, '2.57x1.09': { ref: '2678.259', kg: 9.6 },
+    '2.57x1.57': { ref: '2678.256', kg: 10.3 }, '2.57x2.07': { ref: '2678.255', kg: 11.2 }, '2.57x2.57': { ref: '2678.257', kg: 12.2 },
+    '3.07x0.73': { ref: '2678.308', kg: 10.9 }, '3.07x1.09': { ref: '2678.309', kg: 11.1 }, '3.07x3.07': { ref: '2678.307', kg: 14.5 },
   },
 };
 
@@ -972,6 +1007,262 @@ function makeZip(files) {
   return out;
 }
 
+// Suspended Layher Allround scaffold hung from steel beams with aluminium O-FlexBeams.
+// Concept-level material list and indicative loads. Not a design: a competent engineer must check it.
+
+
+
+const SUSP = {
+  flexLengths: [7, 6, 5, 4, 3],      // O-FlexBeam lengths (m)
+  minPlatformDepth: 2.0,             // highest platform at least this far below the beams (guardrails + headroom)
+  loadClasses: { 1: 0.75, 2: 1.5, 3: 2.0, 4: 3.0, 5: 4.5, 6: 6.0 },   // EN 12811-1 uniformly distributed load, kN/m2
+  gammaF: 1.5,                       // indicative partial factor for the design value
+};
+
+const s2 = x => x.toFixed(2);
+const SN = {
+  standard: 'Standard LW (hanging)', ledger: 'O-ledger LW', toeBoard: 'O-steel toe board T18',
+  deckWide: 'O-steel deck LW 0.32 m', deckNarrow: 'O-steel deck T9 0.19 m',
+};
+
+function parsePositions(text) {
+  const out = [];
+  for (const t of String(text || '').replace(/,(\d)/g, '.$1').split(/[\s;,]+/).filter(Boolean)) {
+    const v = Number(t);
+    if (!(v >= 0)) return { error: `Cannot read "${t}". Write positions in metres, e.g. 0.4 1.6 2.8` };
+    out.push(v);
+  }
+  return { list: [...new Set(out)].sort((a, b) => a - b) };
+}
+
+// FlexBeam pieces for one line: fewest pieces, longest first
+function flexPieces(len) {
+  const k = Math.max(1, Math.ceil(len / 7 - 1e-9));
+  const rest = len - 7 * (k - 1);
+  const last = SUSP.flexLengths.slice().reverse().find(l => l >= rest - 1e-9) ?? 7;
+  return [...Array(k - 1).fill(7), last];
+}
+
+function calculateSuspended(input) {
+  const opt = input.options || {};
+  const warnings = [];
+  const stop = msg => ({ ok: false, mode: 'suspended', warnings: [msg], rows: [], totals: { pieces: 0, kg: 0 } });
+  const L = Number(input.L), W = Number(input.W), D = Number(input.H);
+  const pick = v => (v && v !== 'auto' ? Number(v) : null);
+  const cl = parseBays(opt.lengthBays), cw = parseBays(opt.widthBays);
+  if (cl?.error) return stop(`Bays along the length: ${cl.error}`);
+  if (cw?.error) return stop(`Bays across the width: ${cw.error}`);
+  if (!cl && !(L > 0)) return stop('L must be a positive number.');
+  if (!cw && !(W > 0)) return stop('W must be a positive number.');
+  if (!(D > 0)) return stop('Hanging depth must be a positive number.');
+  if (Math.abs(D / 0.5 - Math.round(D / 0.5)) > 1e-6) return stop('Hanging depth must be in steps of 0.50 m.');
+  if (D < SUSP.minPlatformDepth) return stop(`Hanging depth must be at least ${s2(SUSP.minPlatformDepth)} m (guardrails above the platform).`);
+  const bx = cl || chooseBays(L, pick(opt.bayLengthCm)), by = cw || chooseBays(W, pick(opt.bayWidthCm));
+  const nx = bx.system.length, ny = by.system.length;
+  const xs = [0]; bx.system.forEach(b => xs.push(+(xs[xs.length - 1] + b).toFixed(3)));
+  const ys = [0]; by.system.forEach(b => ys.push(+(ys[ys.length - 1] + b).toFixed(3)));
+  const lenSys = xs[nx], widSys = ys[ny];
+
+  // platforms (depth below the FlexBeams, m): the lowest at D, more above it every `every` m
+  const every = pick(opt.platformEveryM);
+  const platforms = [D];
+  if (every) for (let z = D - every; z >= SUSP.minPlatformDepth - 1e-9; z -= every) platforms.push(+z.toFixed(2));
+  platforms.sort((a, b) => a - b);
+  const guardTop = RULES.guardrails[RULES.guardrails.length - 1];
+
+  const rows = {};
+  const add = (key, name, size, item, q) => {
+    if (!q) return;
+    const k = `${key}|${name}|${size}`;
+    rows[k] = rows[k] || { key, name, size, ref: item?.ref ?? '', kgEach: item?.kg ?? null, qNeeded: 0 };
+    rows[k].qNeeded += q;
+  };
+  const nodes = (nx + 1) * (ny + 1);
+
+  // ---------- FlexBeams and connections to the steel beams ----------
+  const flexAlongLength = opt.flexDir !== 'width';
+  const lineLen = flexAlongLength ? lenSys : widSys;
+  const lineCount = flexAlongLength ? ny + 1 : nx + 1;
+  const stdOnLine = flexAlongLength ? xs : ys;                    // standard positions along one FlexBeam line
+  const pos = parsePositions(opt.beamPositions);
+  if (pos.error) return stop(`Steel beam positions: ${pos.error}`);
+  const supports = pos.list.filter(p => p >= -1e-9 && p <= lineLen + 1e-9);
+  if (pos.list.length > supports.length) warnings.push(`${pos.list.length - supports.length} steel beam position(s) outside the FlexBeam length (0 – ${s2(lineLen)} m) are not used.`);
+  if (supports.length < 2) warnings.push('Enter at least two steel beam positions (where the FlexBeams cross the steel beams), measured from the first standard line.');
+  const pieces = flexPieces(lineLen);
+  pieces.forEach(l => add('flexBeam', 'Aluminium O-beam FlexBeam', `${s2(l)} m`, CATALOG.oFlexBeam[l], lineCount));
+  add('flexSpigot', 'FlexBeam spigot (joint)', '0.80 m', CATALOG.flexSpigot, (pieces.length - 1) * lineCount);
+  const gPer = Math.max(1, Math.round(Number(opt.gravlocksPer) || 2));
+  const conns = supports.length * lineCount;
+  add('flexAnchorTube', 'FlexBeam anchor plate tube (for couplers)', '', CATALOG.flexAnchorTube, conns);
+  add('gravlock', `Gravlock girder coupler (${gPer} per connection)`, '', null, gPer * conns);
+  add('flexStdConnector', 'FlexBeam standard connector', '', CATALOG.flexStdConnector, nodes);
+  add('pin', 'Pin d=20 x 113 mm', '', CATALOG.pinD20, nodes);
+  add('clip', 'Spring cotter pin 4 mm', '', CATALOG.springClip, nodes);
+  const cant = supports.length ? [supports[0], lineLen - supports[supports.length - 1]] : [lineLen, lineLen];
+  const spans = supports.slice(1).map((p, i) => +(p - supports[i]).toFixed(2));
+  const edge = opt.edge === 'brackets' || opt.edge === 'cantilever' ? opt.edge : 'flexbeam';
+  if (Math.max(...cant) > 0.05) {
+    if (edge === 'flexbeam') warnings.push(`FlexBeams cantilever past the outer steel beams: ${s2(cant[0])} m and ${s2(cant[1])} m. Check the FlexBeam cantilever capacity.`);
+    else warnings.push(`Outer part beyond the steel beams (${s2(cant[0])} m / ${s2(cant[1])} m): ${edge === 'brackets' ? 'brackets' : 'cantilever with ledgers and diagonals'} chosen. These parts are not calculated yet: the list assumes FlexBeams under the whole scaffold.`);
+  }
+  if (spans.length && Math.max(...spans) > 4) warnings.push(`Largest FlexBeam span between steel beams: ${s2(Math.max(...spans))} m. Check the FlexBeam bending capacity.`);
+  if (pieces.length > 1) warnings.push(`FlexBeam lines of ${s2(lineLen)} m: ${pieces.map(p => p + ' m').join(' + ')} joined with FlexBeam spigots. Place the joints near a steel beam.`);
+
+  // ---------- Allround structure hanging below ----------
+  const stack = standardStack(D, pick(opt.standardM));
+  stack.forEach(st => add('standard', SN.standard, `${s2(st)} m`, CATALOG.standardLW[Number(st)], nodes));
+  if (stack.length > 1) add('hingedPin', 'Hinged pin (tension-proof standard joint)', '', CATALOG.hingedPin, (stack.length - 1) * nodes);
+
+  // full ledger levels (depth): top, every 2 m lift, every platform; guardrails 0.5 / 1.0 m above each platform
+  const full = new Set(['0.00']);
+  for (let z = RULES.lift; z <= D + 1e-9; z += RULES.lift) full.add(s2(z));
+  platforms.forEach(p => full.add(s2(p)));
+  const guard = [...new Set(platforms.flatMap(p => RULES.guardrails.map(g => s2(p - g))))].filter(z => !full.has(z) && Number(z) > 0);
+  const ledgersAt = perimeterOnly => {
+    const linesX = perimeterOnly ? 2 : ny + 1, linesY = perimeterOnly ? 2 : nx + 1;
+    bx.system.forEach(b => add('ledger', SN.ledger, `${s2(b)} m`, CATALOG.oLedgerLW[Number(b)], linesX));
+    by.system.forEach(b => add('ledger', SN.ledger, `${s2(b)} m`, CATALOG.oLedgerLW[Number(b)], linesY));
+  };
+  full.forEach(() => ledgersAt(false));
+  guard.forEach(() => ledgersAt(true));
+
+  // vertical diagonals: same rule as freestanding (all transverse frames; first, last, max. every 4th bay fully)
+  const bracedIndex = [0];
+  if (nx > 1) { const k = Math.ceil((nx - 1) / (RULES.braceEveryNthBay - 1)); for (let i = 1; i <= k; i++) bracedIndex.push(Math.floor(i * (nx - 1) / k)); }
+  const liftHeights = [];
+  for (let z = 0; z < D - 1e-9; z += RULES.lift) liftHeights.push(+Math.min(RULES.lift, D - z).toFixed(2));
+  liftHeights.forEach(hl => {
+    const table = CATALOG.diagonalLW[hl], name = `Diagonal brace LW (${s2(hl)} m bay height)`;
+    bracedIndex.forEach(i => add('diagonal', name, `${s2(bx.system[i])} m`, table[Number(bx.system[i])], ny + 1));
+    by.system.forEach(b => add('diagonal', name, `${s2(b)} m`, table[Number(b)], nx + 1));
+  });
+
+  // horizontal diagonals (plan bracing): at the top level and every platform, in the braced bays, every width bay
+  const hLevels = 1 + platforms.length;
+  const missingH = new Set();
+  bracedIndex.forEach(i => by.system.forEach(bw => {
+    const a = Math.max(bx.system[i], bw), b = Math.min(bx.system[i], bw), key = `${s2(a)}x${s2(b)}`;
+    const item = CATALOG.horizontalDiagonal[key];
+    if (!item) { missingH.add(`${s2(a)} × ${s2(b)} m`); return; }
+    add('hDiagonal', 'O-ledger LW, horizontal diagonal', `${s2(a)} × ${s2(b)} m`, item, hLevels);
+  }));
+  if (missingH.size) warnings.push(`No horizontal diagonal in the catalogue for bays ${[...missingH].join(', ')}: brace these with tubes and couplers or change the bays.`);
+
+  // per platform: decks and toe boards
+  const mode = opt.deckDirection === 'across' || opt.deckDirection === 'along' ? opt.deckDirection : 'auto';
+  const deckOrient = bx.system.map(bl => by.system.map(bw => mode !== 'auto' ? mode : (bl >= bw ? 'along' : 'across')));
+  platforms.forEach(() => {
+    bx.system.forEach(b => add('toeBoard', SN.toeBoard, `${s2(b)} m`, CATALOG.oSteelToeBoardT18[Number(b)], 2));
+    by.system.forEach(b => add('toeBoard', SN.toeBoard, `${s2(b)} m`, CATALOG.oSteelToeBoardT18[Number(b)], 2));
+    bx.system.forEach((bl, i) => by.system.forEach((bw, j) => {
+      const along = deckOrient[i][j] === 'along', span = along ? bl : bw, d = decksForWidth(along ? by.cm[j] : bx.cm[i]);
+      add('deckWide', SN.deckWide, `${s2(span)} × 0.32 m`, CATALOG.oSteelDeckLW_032[Number(span)], d.wide);
+      add('deckNarrow', SN.deckNarrow, `${s2(span)} × 0.19 m`, CATALOG.oSteelDeckT9_019[Number(span)], d.narrow);
+    }));
+  });
+
+  // ---------- access between the platforms: ladders inside, as for freestanding scaffolds ----------
+  // one run per lift between platforms; 3 m ladders reach about 1 m above the upper platform (2 m ladders: to the platform);
+  // fixing: top 2 double couplers, bottom tube (min. 1.00 m) + 2 double couplers, +2 double couplers per joint;
+  // access deck with hatch (or an opening) in every platform a ladder passes through. Access to the first platform: on site.
+  const ladderRuns = [];
+  if (opt.suspAccess === 'inside' && platforms.length > 1) {
+    const short = Number(opt.ladderM) === 2, Lm = short ? 2 : RULES.ladderM;
+    const ladderItem = short ? CATALOG.poleLadderSteel200 : CATALOG.poleLadderSteel300;
+    for (let k = 1; k < platforms.length; k++) {
+      const lower = platforms[k], upper = platforms[k - 1];
+      const vertical = lower - upper + (short ? 0 : RULES.ladderAbove);
+      const need = vertical / Math.sin(RULES.ladderAngleDeg * Math.PI / 180);
+      const n = Math.max(1, Math.ceil((need - RULES.ladderTol) / Lm - 1e-9));
+      ladderRuns.push({ from: lower, to: upper, ladders: n, ladderM: Lm, vertical: +vertical.toFixed(2) });
+      add('ladder', 'Pole ladder, steel', `${s2(Lm)} m`, ladderItem, n);
+      add('coupler', 'Double coupler (ladder fixing)', '', CATALOG.doubleCoupler, 4 + 2 * (n - 1));
+      add('tube', 'Scaffolding tube (ladder fixing, min. 1.00 m)', '1.00 m', CATALOG.tube100, 1 + (n - 1));
+    }
+    const along = deckOrient[0][0] === 'along', span = along ? bx.system[0] : by.system[0];
+    const hatch = opt.hatch === 'opening' ? null : CATALOG.accessDeck[Number(span)];
+    for (let k = 1; k < platforms.length; k++) {
+      add('deckWide', SN.deckWide, `${s2(span)} × 0.32 m`, CATALOG.oSteelDeckLW_032[Number(span)], -2);
+      if (hatch) add('accessDeck', hatch.name, `${s2(span)} × 0.61 m`, hatch, 1);
+    }
+    if (opt.hatch === 'opening' || !hatch) warnings.push('Ladder openings without hatch: two decks left out in the first bay on every platform a ladder passes through. Protect each opening.');
+    if (short) warnings.push('2 m ladders inside: fix them properly; the two guardrail ledgers in front are the hand hold.');
+    warnings.push(`Ladders inside between the platforms: ${ladderRuns.length} run(s). Access to the first platform from outside is planned on site (not included).`);
+  } else if (opt.suspAccess === 'inside') warnings.push('Only one platform: no ladders between platforms. Access to the platform is planned on site (not included).');
+
+  const list = Object.values(rows).map(r => ({ ...r, q: r.qNeeded, recommended: r.qNeeded + RULES.recommendedSpare,
+    kgTotal: r.kgEach == null ? null : +(r.kgEach * r.qNeeded).toFixed(1) }));
+  const totals = { pieces: list.reduce((a, r) => a + r.q, 0), kg: +list.reduce((a, r) => a + (r.kgTotal ?? 0), 0).toFixed(1) };
+
+  // ---------- indicative loads ----------
+  const cls = SUSP.loadClasses[Number(opt.loadClass)] ? Number(opt.loadClass) : 3;
+  const q = SUSP.loadClasses[cls];
+  const area = lenSys * widSys;
+  const g = totals.kg * 9.81 / 1000 / area;                       // self weight, kN/m2 (whole structure spread)
+  const half = (arr, i) => ((i > 0 ? arr[i] - arr[i - 1] : 0) + (i < arr.length - 1 ? arr[i + 1] - arr[i] : 0)) / 2;
+  const nodeF = (i, j) => half(xs, i) * half(ys, j) * (q * platforms.length + g);   // all platforms loaded
+  let maxStd = 0;
+  for (let i = 0; i <= nx; i++) for (let j = 0; j <= ny; j++) maxStd = Math.max(maxStd, nodeF(i, j));
+  // connection forces: each standard load goes to the two steel beams around it (lever rule); outside them, to the nearest
+  let maxConn = 0, connForces = [];
+  if (supports.length) for (let li = 0; li < lineCount; li++) {
+    const f = supports.map(() => 0);
+    stdOnLine.forEach((p, k) => {
+      const F = flexAlongLength ? nodeF(k, li) : nodeF(li, k);
+      const r = supports.findIndex(s => s >= p - 1e-9);
+      if (r === 0 || r === -1) { f[r === 0 ? 0 : supports.length - 1] += F; return; }
+      const a = supports[r - 1], b = supports[r], t = (p - a) / (b - a);
+      f[r - 1] += F * (1 - t); f[r] += F * t;
+    });
+    connForces.push(f); maxConn = Math.max(maxConn, ...f);
+  }
+  const cap = Number(opt.connCapacity) > 0 ? Number(opt.connCapacity) : null;
+  const loads = { cls, q, g: +g.toFixed(2), platforms: platforms.length, maxStdK: +maxStd.toFixed(1), maxStdD: +(maxStd * SUSP.gammaF).toFixed(1),
+    maxConnK: +maxConn.toFixed(1), maxConnD: +(maxConn * SUSP.gammaF).toFixed(1), cap, connForces, spans, cantilevers: cant.map(c => +c.toFixed(2)) };
+  if (cap && loads.maxConnD > cap) warnings.unshift(`LOAD: design force at the most loaded steel-beam connection ≈ ${s2(loads.maxConnD)} kN is more than the entered capacity ${s2(cap)} kN. Add connections, reduce the load class or the number of loaded platforms.`);
+
+  warnings.push(`Load class ${cls} (${q} kN/m²) on all ${platforms.length} platform(s) at once, self weight ≈ ${s2(g)} kN/m². Indicative only (simple lever rule, factor ${SUSP.gammaF}).`);
+  warnings.push('Standard joints in tension: secure every spigot joint with a hinged pin or bolt.');
+  warnings.push('Suspended scaffolds must be designed and approved by a competent engineer. This list is for planning only.');
+  if (opt.suspAccess !== 'inside') warnings.push('Access between the platforms is not included (choose ladders inside).');
+
+  return {
+    ok: true, mode: 'suspended',
+    layout: {
+      lengthBays: bx.system, widthBays: by.system, lengthSystem: +lenSys.toFixed(2), widthSystem: +widSys.toFixed(2),
+      depth: D, topOfStandards: D, platforms, ledgerLevels: [...full].map(Number).sort((a, b) => a - b), guardLevels: guard.map(Number).sort((a, b) => a - b),
+      liftHeights, bracedIndex, deckOrient, ladderRuns, deckDirection: new Set(deckOrient.flat()).size > 1 ? 'mixed' : deckOrient[0][0],
+      flex: { alongLength: flexAlongLength, lineLen: +lineLen.toFixed(2), lineCount, pieces, supports, connections: conns, edge },
+    },
+    rows: list, totals, warnings, loads,
+  };
+}
+
+function describeSuspended(r) {
+  if (!r || !r.ok) return { short: '', full: '' };
+  const ly = r.layout, f = ly.flex, ld = r.loads;
+  const list = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+  const kg = Math.round(r.totals.kg).toLocaleString('en-GB');
+  const size = `${s2(ly.lengthSystem)} × ${s2(ly.widthSystem)} m`;
+  const plats = list(ly.platforms.map(s2));
+  const short = `Suspended Layher Allround scaffold ${size}, hung from steel beams with ${f.lineCount} aluminium O-FlexBeam lines (${f.pieces.join(' + ')} m) and ${f.connections} Gravlock connections. Working platform${ly.platforms.length > 1 ? 's' : ''} ${plats} m below the beams, decks, toe boards and guardrails at 0.5 and 1.0 m. Vertical and horizontal diagonals. Load class ${ld.cls}. Weight approx. ${kg} kg. To be designed and approved by an engineer.`;
+  const full = [
+    'SUSPENDED SCAFFOLD DESCRIPTION', '',
+    `Type: Layher Allround (O-system), suspended from steel beams with aluminium O-FlexBeams.`,
+    `Plan size: ${size}. Hanging depth: ${s2(ly.depth)} m below the FlexBeams.`,
+    `FlexBeams: ${f.lineCount} lines along the ${f.alongLength ? 'length' : 'width'}, ${f.pieces.join(' + ')} m each, fixed to ${f.supports.length} steel beams with Gravlock girder couplers (${f.connections} connections).`,
+    `Working platforms: ${ly.platforms.length}, at ${plats} m below the beams. Decks, toe boards and double guardrails (0.5 / 1.0 m).`,
+    'Bracing: vertical diagonals in every lift; horizontal diagonals at the top level and at every platform.',
+    `Loads (indicative): class ${ld.cls}, ${ld.q} kN/m² on all platforms; most loaded connection ≈ ${s2(ld.maxConnK)} kN (design ≈ ${s2(ld.maxConnD)} kN).`,
+    `Material: ${r.totals.pieces} components, approx. ${kg} kg.`, '',
+    `Access: ${ly.ladderRuns.length ? `ladders inside between the platforms (${ly.ladderRuns.reduce((a, r) => a + r.ladders, 0)} ladders), access hatches; access to the first platform on site` : 'not included'}.`,
+    'Not included: outer brackets or cantilevers, anchoring against uplift.',
+    'The suspended scaffold must be designed and approved by a competent engineer before assembly.',
+  ].join('\n');
+  return { short, full };
+}
+
 
 const $ = id => document.getElementById(id);
 const num = v => Number(String(v).trim().replace(',', '.'));
@@ -981,7 +1272,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 $('std').innerHTML = '<option value="auto">Automatic</option>' +
   [...RULES.standards].sort((a, b) => a - b).map(s => `<option value="${s}">${fx(s)} m</option>`).join('');
 
-const ids = ['L', 'W', 'H', 'every', 'bl', 'bw', 'std', 'deck', 'acc', 'hatch', 'gate', 'lad', 'above', 'ratio', 'tie', 'sides', 'say'];
+const ids = ['type', 'flexDir', 'cls', 'beamPos', 'gper', 'cap', 'edge', 'sacc', 'L', 'W', 'H', 'every', 'bl', 'bw', 'std', 'deck', 'acc', 'hatch', 'gate', 'lad', 'above', 'ratio', 'tie', 'sides', 'say'];
 try { const s = JSON.parse(localStorage.getItem('scaffold3') || '{}'); ids.forEach(i => { if (s[i] != null) $(i).value = s[i]; }); } catch (e) {}
 
 let last = null;
@@ -1028,21 +1319,77 @@ function draw(r) {
   svg.innerHTML = o;
 }
 
+function drawSuspended(r) {
+  const svg = $('draw');
+  const w = svg.clientWidth || 600, h = Math.round(w * 0.95);
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  const ly = r.layout, f = ly.flex, D = ly.depth;
+  const xs = [0]; ly.lengthBays.forEach(b => xs.push(xs[xs.length - 1] + b));
+  const ys = [0]; ly.widthBays.forEach(b => ys.push(ys[ys.length - 1] + b));
+  const Lx = ly.lengthSystem, Wy = ly.widthSystem;
+  // elevation (top half): along the length
+  const pad = 30, eh = h * 0.5, s = Math.min((w - 2 * pad - 70) / Lx, (eh - 2 * pad) / (D + 0.8));
+  const X = m => pad + m * s, Y = m => pad + 0.5 * s + m * s;     // m = depth below the FlexBeams
+  let o = '';
+  const sup = f.alongLength ? f.supports : [];
+  sup.forEach(p => o += `<rect x="${X(p) - 4}" y="${Y(-0.5)}" width="8" height="${0.4 * s}" fill="var(--soft)"/>`);
+  o += `<line x1="${X(0)}" y1="${Y(-0.08)}" x2="${X(Lx)}" y2="${Y(-0.08)}" stroke="#2f5fb3" stroke-width="5"/>`;
+  let a = 0;
+  for (const hl of ly.liftHeights) { const b = a + hl;
+    ly.bracedIndex.forEach(i => o += `<line x1="${X(xs[i])}" y1="${Y(a)}" x2="${X(xs[i + 1])}" y2="${Y(b)}" stroke="var(--steel)" stroke-width="1.6"/><line x1="${X(xs[i])}" y1="${Y(b)}" x2="${X(xs[i + 1])}" y2="${Y(a)}" stroke="var(--steel)" stroke-width="1.6"/>`);
+    a = b; }
+  ly.ledgerLevels.forEach(z => o += `<line x1="${X(0)}" y1="${Y(z)}" x2="${X(Lx)}" y2="${Y(z)}" stroke="var(--steel)" stroke-width="2"/>`);
+  ly.guardLevels.forEach(z => o += `<line x1="${X(0)}" y1="${Y(z)}" x2="${X(Lx)}" y2="${Y(z)}" stroke="var(--red)" stroke-width="2"/>`);
+  ly.platforms.forEach(p => { o += `<rect x="${X(0)}" y="${Y(p)}" width="${Lx * s}" height="6" fill="var(--yellow)"/><text x="${X(Lx) + 8}" y="${Y(p) + 6}" font-size="12" fill="var(--ink)">−${fx(p)} m</text>`; });
+  (ly.ladderRuns || []).forEach((rn, k) => {
+    const x0 = k % 2 ? xs[1] - 1.0 : 0.3, top = rn.from - rn.vertical, x1 = x0 + 0.45;
+    o += `<line x1="${X(x0)}" y1="${Y(rn.from)}" x2="${X(x1)}" y2="${Y(top)}" stroke="var(--green)" stroke-width="2"/><line x1="${X(x0 + 0.4)}" y1="${Y(rn.from)}" x2="${X(x1 + 0.4)}" y2="${Y(top)}" stroke="var(--green)" stroke-width="2"/>`;
+    [rn.from - 0.15, rn.to].forEach(z => { const t = (rn.from - z) / rn.vertical, xx = x0 + (x1 - x0) * t; o += `<line x1="${X(xx - 0.12)}" y1="${Y(z)}" x2="${X(xx + 0.52)}" y2="${Y(z)}" stroke="var(--green)" stroke-width="4"/>`; });
+  });
+  xs.forEach(x => o += `<line x1="${X(x)}" y1="${Y(0)}" x2="${X(x)}" y2="${Y(D)}" stroke="var(--ink)" stroke-width="3"/>`);
+  o += `<text x="${X(0)}" y="${Y(-0.62)}" font-size="12" fill="var(--soft)">steel beams (grey) · FlexBeam (blue) · platforms (yellow) · guardrails (red)</text>`;
+  // plan (bottom half)
+  const py0 = eh + 20, ps = Math.min((w - 2 * pad - 70) / Lx, (h - py0 - pad - 20) / Wy);
+  const PX = m => pad + m * ps, PY = m => py0 + m * ps;
+  if (f.alongLength) f.supports.forEach(p => o += `<line x1="${PX(p)}" y1="${PY(-0.3)}" x2="${PX(p)}" y2="${PY(Wy + 0.3)}" stroke="var(--soft)" stroke-width="5" opacity=".45"/>`);
+  else f.supports.forEach(p => o += `<line x1="${PX(-0.3)}" y1="${PY(p)}" x2="${PX(Lx + 0.3)}" y2="${PY(p)}" stroke="var(--soft)" stroke-width="5" opacity=".45"/>`);
+  (f.alongLength ? ys : xs).forEach(v => o += f.alongLength ? `<line x1="${PX(0)}" y1="${PY(v)}" x2="${PX(Lx)}" y2="${PY(v)}" stroke="#2f5fb3" stroke-width="3"/>` : `<line x1="${PX(v)}" y1="${PY(0)}" x2="${PX(v)}" y2="${PY(Wy)}" stroke="#2f5fb3" stroke-width="3"/>`);
+  xs.forEach(x => ys.forEach(y => o += `<circle cx="${PX(x)}" cy="${PY(y)}" r="3.5" fill="var(--ink)"/>`));
+  if (f.alongLength) ys.forEach(y => f.supports.forEach(p => o += `<circle cx="${PX(p)}" cy="${PY(y)}" r="4" fill="none" stroke="var(--green)" stroke-width="2"/>`));
+  else xs.forEach(x => f.supports.forEach(p => o += `<circle cx="${PX(x)}" cy="${PY(p)}" r="4" fill="none" stroke="var(--green)" stroke-width="2"/>`));
+  o += `<text x="${PX(0)}" y="${PY(Wy) + 18}" font-size="12" fill="var(--soft)">plan: FlexBeams (blue), steel beams (grey), connections (green), standards (black) · ${fx(Lx)} × ${fx(Wy)} m</text>`;
+  svg.innerHTML = o;
+}
+
 function render() {
   const input = { L: num($('L').value), W: num($('W').value), H: num($('H').value),
-    options: { lengthBays: $('bl').value, widthBays: $('bw').value, platformEveryM: $('every').value, standardM: $('std').value, deckDirection: $('deck').value, access: $('acc').value, hatch: $('hatch').value, gate: $('gate').value, ladderM: $('lad').value, above: $('above').value, stabilityRatio: $('ratio').value, tieType: $('tie').value, sideSections: $('sides').value } };
-  $('aboveWrap').hidden = $('acc').value !== 'outside';
-  $('ladWrap').hidden = $('acc').value === 'none';
-  $('hatchWrap').hidden = $('acc').value === 'none'; $('gateWrap').hidden = $('acc').value !== 'outside';
+    options: { lengthBays: $('bl').value, widthBays: $('bw').value, platformEveryM: $('every').value, standardM: $('std').value, deckDirection: $('deck').value, access: $('acc').value, hatch: $('hatch').value, gate: $('gate').value, ladderM: $('lad').value, above: $('above').value, stabilityRatio: $('ratio').value, tieType: $('tie').value, sideSections: $('sides').value,
+      flexDir: $('flexDir').value, loadClass: $('cls').value, beamPositions: $('beamPos').value, gravlocksPer: $('gper').value, connCapacity: num($('cap').value), edge: $('edge').value, suspAccess: $('sacc').value } };
+  const susp = $('type').value === 'susp';
+  $('suspWrap').hidden = !susp; $('ratioWrap').hidden = susp; $('accWrap').hidden = susp;
+  $('hLbl').textContent = susp ? 'Hanging depth (FlexBeams to lowest platform), m' : 'Scaffold height (top of standards), m';
+  $('every').options[0].text = susp ? 'One platform (lowest)' : 'Top only';
+  $('dxf').hidden = susp; $('svgdl').hidden = susp; $('dlmsg').textContent = susp ? 'DXF / SVG for suspended scaffolds: coming later.' : '';
+  $('aboveWrap').hidden = susp || $('acc').value !== 'outside';
+  const sIn = susp && $('sacc').value === 'inside';
+  $('ladWrap').hidden = susp ? !sIn : $('acc').value === 'none';
+  $('hatchWrap').hidden = susp ? !sIn : $('acc').value === 'none'; $('gateWrap').hidden = susp || $('acc').value !== 'outside';
   try { localStorage.setItem('scaffold3', JSON.stringify(Object.fromEntries(ids.map(i => [i, $(i).value])))); } catch (e) {}
-  const r = calculate(input);
+  const r = susp ? calculateSuspended(input) : calculate(input);
   last = r;
   $('err').textContent = r.ok ? '' : r.warnings[0];
   $('warns').innerHTML = r.warnings.map(w => `<li>${esc(w)}</li>`).join('');
-  if (!r.ok) { $('stabSec').hidden = true; $('desc').value = ''; $('tbl').tBodies[0].innerHTML = ''; $('tbl').tFoot.innerHTML = ''; $('sum').innerHTML = ''; $('facts').innerHTML = ''; $('draw').innerHTML = ''; return; }
+  if (!r.ok) { $('stabSec').hidden = true; $('loadSec').hidden = true; $('desc').value = ''; $('tbl').tBodies[0].innerHTML = ''; $('tbl').tFoot.innerHTML = ''; $('sum').innerHTML = ''; $('facts').innerHTML = ''; $('draw').innerHTML = ''; return; }
   const ly = r.layout;
   $('sum').innerHTML = `<div><b>${fx(r.totals.kg, 0)} kg</b><span>total weight</span></div><div><b>${r.totals.pieces}</b><span>components</span></div><div><b>${ly.platforms.length}</b><span>working platform${ly.platforms.length > 1 ? 's' : ''}</span></div>`;
-  $('facts').innerHTML = [
+  $('facts').innerHTML = (susp ? [
+    `Length: ${bayText(ly.lengthBays)} = ${fx(ly.lengthSystem)} m`,
+    `Width: ${bayText(ly.widthBays)} = ${fx(ly.widthSystem)} m`,
+    `Hanging depth ${fx(ly.depth)} m below the FlexBeams`,
+    `Platforms at ${ly.platforms.map(p => fx(p)).join(', ')} m below the FlexBeams`,
+    `FlexBeams: ${ly.flex.lineCount} lines along the ${ly.flex.alongLength ? 'length' : 'width'}, ${ly.flex.pieces.join(' + ')} m each`,
+    `Steel beams used: ${ly.flex.supports.length} · connections: ${ly.flex.connections}`,
+  ] : [
     `Length: ${bayText(ly.lengthBays)} = ${fx(ly.lengthSystem)} m`,
     `Width: ${bayText(ly.widthBays)} = ${fx(ly.widthSystem)} m`,
     `Scaffold height ${fx(ly.topOfStandards)} m · top platform ${fx(ly.topPlatform)} m (guardrail 1.00 m above)`,
@@ -1050,12 +1397,30 @@ function render() {
     `Lifts (bay heights): ${ly.liftHeights.map(x => fx(x)).join(' + ')} m`,
     `Stability: ${fx(r.stability.ratio)} : 1 (limit ${r.stability.limit} : 1) ${r.stability.ok ? 'OK' : '— see Stability options'}`,
     `Decks ${ly.deckDirection === 'across' ? 'across the width' : ly.deckDirection === 'mixed' ? 'along the length, across in the short bays' : 'along the length'}`,
-  ].map(t => `<li>${esc(t)}</li>`).join('');
+  ]).map(t => `<li>${esc(t)}</li>`).join('');
   $('tbl').tBodies[0].innerHTML = r.rows.map((x, i) => `<tr><td class="i">${i + 1}</td><td>${esc(x.name)}</td><td>${esc(x.size)}</td><td class="n">${x.q}</td><td class="n">${x.recommended}</td><td class="n">${x.kgEach == null ? '' : fx(x.kgEach, 1)}</td><td class="n">${x.kgTotal == null ? '' : fx(x.kgTotal, 1)}</td></tr>`).join('');
   $('tbl').tFoot.innerHTML = `<tr><td class="i"></td><td>Total</td><td></td><td class="n">${r.totals.pieces}</td><td></td><td></td><td class="n">${fx(r.totals.kg, 1)}</td></tr>`;
-  showStab(r);
+  if (susp) $('stabSec').hidden = true; else showStab(r);
+  showLoads(r);
   showDesc();
-  draw(r);
+  if (susp) drawSuspended(r); else draw(r);
+}
+
+function showLoads(r) {
+  const ld = r.loads, sec = $('loadSec');
+  if (!ld) { sec.hidden = true; return; }
+  sec.hidden = false;
+  const ok = ld.cap ? (ld.maxConnD <= ld.cap ? 'OK' : 'TOO HIGH') : 'enter the capacity to compare';
+  const lines = [
+    ['Load class', `${ld.cls} (${ld.q} kN/m²) on all ${ld.platforms} platform(s)`],
+    ['Self weight (spread)', `${fx(ld.g)} kN/m²`],
+    ['Most loaded standard', `${fx(ld.maxStdK, 1)} kN (design ${fx(ld.maxStdD, 1)} kN)`],
+    ['Most loaded steel-beam connection', `${fx(ld.maxConnK, 1)} kN (design ${fx(ld.maxConnD, 1)} kN)`],
+    ['Connection capacity', ld.cap ? `${fx(ld.cap, 1)} kN · ${ok}` : ok],
+    ['FlexBeam spans between steel beams', ld.spans.length ? ld.spans.map(x => fx(x)).join(', ') + ' m' : '—'],
+    ['FlexBeam cantilevers', ld.cantilevers.map(x => fx(x)).join(' m / ') + ' m'],
+  ];
+  $('loadTbl').tBodies[0].innerHTML = lines.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('');
 }
 
 function showStab(r) {
@@ -1071,7 +1436,7 @@ function showStab(r) {
 }
 
 function showDesc() {
-  const d = describe(last), t = $('dtype').value;
+  const d = last && last.mode === 'suspended' ? describeSuspended(last) : describe(last), t = $('dtype').value;
   $('desc').value = d[t] || '';
   $('desc').rows = t === 'full' ? 18 : 6;
 }
@@ -1241,7 +1606,7 @@ $('dcopy').addEventListener('click', async () => {
 $('f').addEventListener('input', render);
 ['tie', 'sides'].forEach(i => $(i).addEventListener('change', render));
 $('f').addEventListener('submit', e => e.preventDefault());
-const ro = new ResizeObserver(() => last && last.ok && draw(last));
+const ro = new ResizeObserver(() => last && last.ok && (last.mode === 'suspended' ? drawSuspended(last) : draw(last)));
 ro.observe($('draw'));
 render();
 }
