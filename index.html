@@ -99,6 +99,8 @@ footer{font-size:13px;color:var(--soft)}
         <label class="full">Steel beams crossing the FlexBeams, m from the first standard line<input id="beamPos" autocomplete="off" placeholder="e.g. 1.5 2.6 3.8 5.0 6.2"></label>
         <label>Gravlocks per connection<input id="gper" inputmode="numeric" autocomplete="off" value="2"></label>
         <label>Capacity per connection, kN (optional)<input id="cap" inputmode="decimal" autocomplete="off" placeholder="from your coupler data"></label>
+        <label>Access to the first platform<select id="stop"><option value="above">From above (ladder to the beams)</option><option value="side">From the side (on site)</option><option value="none">None</option></select></label>
+        <label>Anti-slip coupler above the connectors<select id="slip"><option value="yes">Yes</option><option value="no">No</option></select></label>
         <label>Access between platforms<select id="sacc"><option value="inside">Ladders inside</option><option value="none">None</option></select></label>
         <label class="full">Beyond the outer steel beams<select id="edge"><option value="flexbeam">FlexBeams cantilever past the edge</option><option value="brackets">Brackets (not calculated yet)</option><option value="cantilever">Cantilever with ledgers and diagonals (not calculated yet)</option></select></label>
       </fieldset>
@@ -1094,11 +1096,13 @@ function calculateSuspended(input) {
   add('flexSpigot', 'FlexBeam spigot (joint)', '0.80 m', CATALOG.flexSpigot, (pieces.length - 1) * lineCount);
   const gPer = Math.max(1, Math.round(Number(opt.gravlocksPer) || 2));
   const conns = supports.length * lineCount;
-  add('flexAnchorTube', 'FlexBeam anchor plate tube (for couplers)', '', CATALOG.flexAnchorTube, conns);
-  add('gravlock', `Gravlock girder coupler (${gPer} per connection)`, '', null, gPer * conns);
-  add('flexStdConnector', 'FlexBeam standard connector', '', CATALOG.flexStdConnector, nodes);
-  add('pin', 'Pin d=20 x 113 mm', '', CATALOG.pinD20, nodes);
-  add('clip', 'Spring cotter pin 4 mm', '', CATALOG.springClip, nodes);
+  // Gravlocks clamp the O-FlexBeam top tube directly to the steel beam flange
+  add('gravlock', `Gravlock girder coupler (${gPer} per connection, on the O-beam tube)`, '', null, gPer * conns);
+  // every standard is fixed to the FlexBeam at 2 points; optionally a double coupler above them against slipping
+  add('flexStdConnector', 'FlexBeam standard connector (2 per standard)', '', CATALOG.flexStdConnector, 2 * nodes);
+  add('pin', 'Pin d=20 x 113 mm', '', CATALOG.pinD20, 2 * nodes);
+  add('clip', 'Spring cotter pin 4 mm', '', CATALOG.springClip, 2 * nodes);
+  if (opt.slipSafety !== 'no') add('slipCoupler', 'Double coupler (anti-slip safety above the connectors)', '', CATALOG.doubleCoupler, nodes);
   const cant = supports.length ? [supports[0], lineLen - supports[supports.length - 1]] : [lineLen, lineLen];
   const spans = supports.slice(1).map((p, i) => +(p - supports[i]).toFixed(2));
   const edge = opt.edge === 'brackets' || opt.edge === 'cantilever' ? opt.edge : 'flexbeam';
@@ -1162,6 +1166,21 @@ function calculateSuspended(input) {
     }));
   });
 
+  // ---------- access to the first (highest) platform ----------
+  // from above: ladder from the top platform up to the steel beams, about 1 m above the FlexBeams;
+  // from the side: depends on the site, not calculated
+  const topRuns = [];
+  if (opt.suspTop === 'above') {
+    const vertical = platforms[0] + RULES.ladderAbove;
+    const need = vertical / Math.sin(RULES.ladderAngleDeg * Math.PI / 180);
+    const n = Math.max(1, Math.ceil((need - RULES.ladderTol) / RULES.ladderM - 1e-9));
+    topRuns.push({ from: platforms[0], to: 0, ladders: n, ladderM: RULES.ladderM, vertical: +vertical.toFixed(2), kind: 'top' });
+    add('ladder', 'Pole ladder, steel', `${s2(RULES.ladderM)} m`, CATALOG.poleLadderSteel300, n);
+    add('coupler', 'Double coupler (ladder fixing)', '', CATALOG.doubleCoupler, 4 + 2 * (n - 1));
+    add('tube', 'Scaffolding tube (ladder fixing, min. 1.00 m)', '1.00 m', CATALOG.tube100, 1 + (n - 1));
+    warnings.push(`Access from above: ladder from the platform at ${s2(platforms[0])} m up to the steel beams (about ${s2(RULES.ladderAbove)} m above the FlexBeams), ${n} × ${s2(RULES.ladderM)} m. Check the entry point on site.`);
+  } else if (opt.suspTop === 'side') warnings.push('Access to the first platform from the side: planned on site (not included).');
+
   // ---------- access between the platforms: ladders inside, as for freestanding scaffolds ----------
   // one run per lift between platforms; 3 m ladders reach about 1 m above the upper platform (2 m ladders: to the platform);
   // fixing: top 2 double couplers, bottom tube (min. 1.00 m) + 2 double couplers, +2 double couplers per joint;
@@ -1188,7 +1207,7 @@ function calculateSuspended(input) {
     }
     if (opt.hatch === 'opening' || !hatch) warnings.push('Ladder openings without hatch: two decks left out in the first bay on every platform a ladder passes through. Protect each opening.');
     if (short) warnings.push('2 m ladders inside: fix them properly; the two guardrail ledgers in front are the hand hold.');
-    warnings.push(`Ladders inside between the platforms: ${ladderRuns.length} run(s). Access to the first platform from outside is planned on site (not included).`);
+    warnings.push(`Ladders inside between the platforms: ${ladderRuns.length} run(s).`);
   } else if (opt.suspAccess === 'inside') warnings.push('Only one platform: no ladders between platforms. Access to the platform is planned on site (not included).');
 
   const list = Object.values(rows).map(r => ({ ...r, q: r.qNeeded, recommended: r.qNeeded + RULES.recommendedSpare,
@@ -1232,7 +1251,7 @@ function calculateSuspended(input) {
     layout: {
       lengthBays: bx.system, widthBays: by.system, lengthSystem: +lenSys.toFixed(2), widthSystem: +widSys.toFixed(2),
       depth: D, topOfStandards: D, platforms, ledgerLevels: [...full].map(Number).sort((a, b) => a - b), guardLevels: guard.map(Number).sort((a, b) => a - b),
-      liftHeights, bracedIndex, deckOrient, ladderRuns, deckDirection: new Set(deckOrient.flat()).size > 1 ? 'mixed' : deckOrient[0][0],
+      liftHeights, bracedIndex, deckOrient, ladderRuns: [...topRuns, ...ladderRuns], deckDirection: new Set(deckOrient.flat()).size > 1 ? 'mixed' : deckOrient[0][0],
       flex: { alongLength: flexAlongLength, lineLen: +lineLen.toFixed(2), lineCount, pieces, supports, connections: conns, edge },
     },
     rows: list, totals, warnings, loads,
@@ -1272,7 +1291,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 $('std').innerHTML = '<option value="auto">Automatic</option>' +
   [...RULES.standards].sort((a, b) => a - b).map(s => `<option value="${s}">${fx(s)} m</option>`).join('');
 
-const ids = ['type', 'flexDir', 'cls', 'beamPos', 'gper', 'cap', 'edge', 'sacc', 'L', 'W', 'H', 'every', 'bl', 'bw', 'std', 'deck', 'acc', 'hatch', 'gate', 'lad', 'above', 'ratio', 'tie', 'sides', 'say'];
+const ids = ['type', 'flexDir', 'cls', 'beamPos', 'gper', 'cap', 'edge', 'sacc', 'stop', 'slip', 'L', 'W', 'H', 'every', 'bl', 'bw', 'std', 'deck', 'acc', 'hatch', 'gate', 'lad', 'above', 'ratio', 'tie', 'sides', 'say'];
 try { const s = JSON.parse(localStorage.getItem('scaffold3') || '{}'); ids.forEach(i => { if (s[i] != null) $(i).value = s[i]; }); } catch (e) {}
 
 let last = null;
@@ -1364,14 +1383,14 @@ function drawSuspended(r) {
 function render() {
   const input = { L: num($('L').value), W: num($('W').value), H: num($('H').value),
     options: { lengthBays: $('bl').value, widthBays: $('bw').value, platformEveryM: $('every').value, standardM: $('std').value, deckDirection: $('deck').value, access: $('acc').value, hatch: $('hatch').value, gate: $('gate').value, ladderM: $('lad').value, above: $('above').value, stabilityRatio: $('ratio').value, tieType: $('tie').value, sideSections: $('sides').value,
-      flexDir: $('flexDir').value, loadClass: $('cls').value, beamPositions: $('beamPos').value, gravlocksPer: $('gper').value, connCapacity: num($('cap').value), edge: $('edge').value, suspAccess: $('sacc').value } };
+      flexDir: $('flexDir').value, loadClass: $('cls').value, beamPositions: $('beamPos').value, gravlocksPer: $('gper').value, connCapacity: num($('cap').value), edge: $('edge').value, suspAccess: $('sacc').value, suspTop: $('stop').value, slipSafety: $('slip').value } };
   const susp = $('type').value === 'susp';
   $('suspWrap').hidden = !susp; $('ratioWrap').hidden = susp; $('accWrap').hidden = susp;
   $('hLbl').textContent = susp ? 'Hanging depth (FlexBeams to lowest platform), m' : 'Scaffold height (top of standards), m';
   $('every').options[0].text = susp ? 'One platform (lowest)' : 'Top only';
   $('dxf').hidden = susp; $('svgdl').hidden = susp; $('dlmsg').textContent = susp ? 'DXF / SVG for suspended scaffolds: coming later.' : '';
   $('aboveWrap').hidden = susp || $('acc').value !== 'outside';
-  const sIn = susp && $('sacc').value === 'inside';
+  const sIn = susp && ($('sacc').value === 'inside');
   $('ladWrap').hidden = susp ? !sIn : $('acc').value === 'none';
   $('hatchWrap').hidden = susp ? !sIn : $('acc').value === 'none'; $('gateWrap').hidden = susp || $('acc').value !== 'outside';
   try { localStorage.setItem('scaffold3', JSON.stringify(Object.fromEntries(ids.map(i => [i, $(i).value])))); } catch (e) {}
